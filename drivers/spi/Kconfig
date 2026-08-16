@@ -575,6 +575,13 @@ config SPI_QCOM_GENI
           This driver can also be built as a module.  If so, the module
           will be called spi-geni-qcom.
 
+config SPI_QCOM_GENI_CLONED
+	bool "Qualcomm GENI SPI controller for embedded secure elements"
+	depends on ARCH_QCOM
+	help
+	  Enable Sony's isolated GENI SPI controller instance for an embedded
+	  secure element. It binds only to qcom,spi-geni-cloned nodes.
+
 config SPI_S3C24XX
 	tristate "Samsung S3C24XX series SPI"
 	depends on ARCH_S3C24XX
