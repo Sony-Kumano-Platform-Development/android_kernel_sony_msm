@@ -399,6 +399,14 @@ config NFC_PN553_DEVICES
 
 	  You can say N here if you don't have any SPI connected to your computer.
 
+config NXP_P73_DEVICES
+	bool "Nxp P73 secure element protocol driver (SPI) devices"
+	depends on NFC_PN553_DEVICES && SPI
+	default n
+	help
+	  Enable the NXP P61/P73 SPI secure-element driver used with PN553 NFC
+	  controllers on devices that expose an embedded secure element over SPI.
+
 config INPUT_WISTRON_BTNS
 	tristate "x86 Wistron laptop button interface"
 	depends on X86_32
