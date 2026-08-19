@@ -11,7 +11,7 @@
  */
 
 #include "sm8150-kumano-griffin_common.dtsi"
-#include "somc-kumano-nfc_pn557.dtsi"
+#include "somc-kumano-nfc_pn81t.dtsi"
 
 &soc {
 };
