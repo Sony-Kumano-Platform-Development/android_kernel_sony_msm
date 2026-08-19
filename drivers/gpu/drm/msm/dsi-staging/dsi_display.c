@@ -7597,6 +7597,20 @@ int dsi_display_enable(struct dsi_display *display)
 				display->name, rc);
 			goto error;
 		}
+
+		/*
+		 * Resolution-switch panels apply their address window after the
+		 * DSC PPS. DMS does this naturally; repeat it for a full modeset.
+		 */
+		if (!(mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) &&
+		    mode->priv_info->cmd_sets[DSI_CMD_SET_TIMING_SWITCH].count) {
+			rc = dsi_panel_switch(display->panel);
+			if (rc) {
+				pr_err("[%s] panel timing switch failed, rc=%d\n",
+					display->name, rc);
+				goto error;
+			}
+		}
 	}
 
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {

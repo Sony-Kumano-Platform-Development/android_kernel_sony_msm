@@ -66,8 +66,6 @@
 			qcom,default-topology-index = <0>;
 			qcom,mdss-dsi-panel-phy-timings = [00 21 08 08 25 22 09 08 06 02 04 00 1B 18];
 		};
-		/* TODO: See if panel resolution switching is possible */
-		/delete-node/ timing@1;
 	};
 };
 
@@ -90,4 +88,3 @@
 &dsi_panel_cmd_display {
 	qcom,dsi-display-active;
 };
-
