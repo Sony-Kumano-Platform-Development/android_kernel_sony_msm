@@ -920,6 +920,143 @@ struct audproc_enable_param_t {
 	uint32_t                  enable;
 };
 
+
+#ifdef CONFIG_ARCH_SONY_KUMANO
+/* Sony Dynamic Vibration (55.2.A.4.332) */
+struct audproc_volume_params {
+	uint32_t	volume_l;
+	uint32_t	volume_r;
+} __packed;
+
+#define MAX_NUM_CHANNELS_ADDX 2
+struct audproc_addx_value {
+	uint32_t value[MAX_NUM_CHANNELS_ADDX];
+} __packed;
+
+struct audproc_channel_type_iir_pregain_pair {
+	uint8_t channel_type;
+	uint8_t reserved1;
+	uint8_t reserved2;
+	uint8_t reserved3;
+	int32_t preGain;
+} __packed;
+
+#define BEX_IIR_MAX_CHANNELS 32
+struct audproc_mchan_iir_pregain {
+	uint32_t num_channels;
+	struct audproc_channel_type_iir_pregain_pair preGain_settings[BEX_IIR_MAX_CHANNELS];
+} __packed;
+
+struct audproc_channel_type_iir_config_pair_iir1 {
+	uint8_t channel_type;
+	uint8_t reserved;
+	uint16_t num_biquad_stages;
+	int32_t ulFilterCoeffs[20];
+	int16_t sNumShiftFactor[4];
+} __packed;
+
+struct audproc_channel_type_iir_config_pair_iir5 {
+	uint8_t channel_type;
+	uint8_t reserved;
+	uint16_t num_biquad_stages;
+	int32_t ulFilterCoeffs[5];
+	int16_t sNumShiftFactor;
+	int16_t extraPadding;
+} __packed;
+
+struct audproc_mchan_iir_config_iir1 {
+	uint32_t num_channels;
+	struct audproc_channel_type_iir_config_pair_iir1 MultiChannelIIRConfig[2];
+} __packed;
+
+struct audproc_mchan_iir_config_iir5 {
+	uint32_t num_channels;
+	struct audproc_channel_type_iir_config_pair_iir5 MultiChannelIIRConfig[2];
+} __packed;
+
+#define AUDPROC_MODULE_ID_INV_VOL_CTRL  0x10002200
+#define AUDPROC_PARAM_ID_INV_VOL_ENABLE 0x10002201
+#define AUDPROC_PARAM_ID_INV_VOL_CTRL   0x10002202
+
+struct audproc_inverse_audio_volume_params {
+	uint32_t	volume_l;
+	uint32_t	volume_r;
+} __packed;
+
+#define AUDPROC_MODULE_ID_LOG10                  0x10002070
+#define AUDPROC_PARAM_ID_LOG10_ENABLE            0x10002071
+
+#define AUDPROC_MODULE_ID_LOG10GAIN              0x10002080
+#define AUDPROC_PARAM_ID_LOG10GAIN_ENABLE        0x10002081
+
+#define AUDPROC_MODULE_ID_NOISE_CUT              0x10002060
+#define AUDPROC_PARAM_ID_NOISE_CUT_ENABLE        0x10002061
+
+#define AUDPROC_MODULE_ID_NEGATIVE_CUT           0x10002040
+#define AUDPROC_PARAM_ID_NEGATIVE_CUT_ENABLE     0x10002041
+
+#define AUDPROC_MODULE_ID_VOLUME_LIMITER         0x10002100
+#define AUDPROC_MODULE_ID_VOLUME_LIMITER_1       0x10002110
+#define AUDPROC_MODULE_ID_VOLUME_LIMITER_2       0x10002120
+#define AUDPROC_MODULE_ID_VOLUME_LIMITER_3       0x10002130
+#define AUDPROC_MODULE_ID_VOLUME_LIMITER_4       0x10002140
+#define AUDPROC_MODULE_ID_VOLUME_LIMITER_5       0x10002150
+#define AUDPROC_MODULE_ID_VOLUME_LIMITER_6       0x10002160
+#define AUDPROC_PARAM_ID_VOLUME_ENABLE           0x10002101
+#define AUDPROC_PARAM_ID_VOLUME_CTRL             0x10002102
+
+#define AUDPROC_MODULE_ID_DUAL_MONO              0x10002030
+#define AUDPROC_MODULE_ID_DUAL_MONO1             0x10012030
+#define AUDPROC_PARAM_ID_DUAL_MONO_ENABLE        0x10002031
+
+#define AUDPROC_MODULE_ID_ABS                    0x10002020
+#define AUDPROC_PARAM_ID_ABS_ENABLE              0x10002021
+
+#define AUDPROC_MODULE_ID_ADD1                   0x10002050
+#define AUDPROC_PARAM_ID_ADD1_ENABLE             0x10002051
+
+#define AUDPROC_MODULE_ID_ADDX                   0x10103000
+#define AUDPROC_PARAM_ID_ADDX_ENABLE             0x10103001
+#define AUDPROC_PARAM_ID_ADDX_VALUE              0x10103002
+
+
+#define AUDPROC_MODULE_ID_MCHAN_IIR_1            0x1011031F
+#define AUDPROC_MODULE_ID_MCHAN_IIR_2            0x1021031F
+#define AUDPROC_MODULE_ID_MCHAN_IIR_3            0x1031031F
+#define AUDPROC_MODULE_ID_MCHAN_IIR_4            0x1041031F
+#define AUDPROC_MODULE_ID_MCHAN_IIR_5            0x1051031F
+#define AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE        0x0001031C
+#define AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_PREGAIN        0x0001031D
+#define AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_CONFIG_PARAMS  0x0001031E
+
+struct audproc_channel_type_iir_enable {
+	uint8_t channel_type;
+	uint8_t reserved1;
+	uint8_t reserved2;
+	uint8_t reserved3;
+	uint32_t enable_flag;
+} __packed;
+
+struct audproc_enable_module_mchan_iir {
+	uint32_t num_channels;
+	struct audproc_channel_type_iir_enable enable_flag_settings[32];
+} __packed;
+
+#define AUDPROC_MODULE_ID_DELAY                  0x10004000
+#define AUDPROC_PARAM_ID_DELAY_ENABLE            0x10004001
+
+struct audproc_enable_module_mono {
+	uint32_t	enable_flag;
+} __packed;
+
+
+
+struct audproc_enable_module_stereo {
+	uint32_t	num_channels;
+	uint32_t	enable[2];
+} __packed;
+#endif
+
 /*
  * Allows a client to control the gains on various session-to-COPP paths.
  */

@@ -24573,6 +24573,156 @@ static void snd_soc_dapm_add_routes_aux_pcm(struct snd_soc_component *component)
 }
 #endif
 
+#ifdef CONFIG_ARCH_SONY_KUMANO
+/* Sony Dynamic Vibration (55.2.A.4.332) */
+static const u32 bex_modules_map[][2] = {
+	{AUDPROC_MODULE_ID_INV_VOL_CTRL, AUDPROC_PARAM_ID_INV_VOL_ENABLE},
+	{AUDPROC_MODULE_ID_MCHAN_IIR_1, AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE},
+	{AUDPROC_MODULE_ID_MCHAN_IIR_2, AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE},
+	{AUDPROC_MODULE_ID_MCHAN_IIR_3, AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE},
+	{AUDPROC_MODULE_ID_VOLUME_LIMITER, AUDPROC_PARAM_ID_VOLUME_ENABLE},
+	{AUDPROC_MODULE_ID_ABS, AUDPROC_PARAM_ID_ABS_ENABLE},
+	{AUDPROC_MODULE_ID_MCHAN_IIR_4, AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE},
+	{AUDPROC_MODULE_ID_DUAL_MONO, AUDPROC_PARAM_ID_DUAL_MONO_ENABLE},
+	{AUDPROC_MODULE_ID_VOLUME_LIMITER_1, AUDPROC_PARAM_ID_VOLUME_ENABLE},
+	{AUDPROC_MODULE_ID_LOG10, AUDPROC_PARAM_ID_LOG10_ENABLE},
+	{AUDPROC_MODULE_ID_ADD1, AUDPROC_PARAM_ID_ADD1_ENABLE},
+	{AUDPROC_MODULE_ID_MCHAN_IIR_5, AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE},
+	{AUDPROC_MODULE_ID_ADDX, AUDPROC_PARAM_ID_ADDX_ENABLE},
+	{AUDPROC_MODULE_ID_NEGATIVE_CUT, AUDPROC_PARAM_ID_NEGATIVE_CUT_ENABLE},
+	{AUDPROC_MODULE_ID_VOLUME_LIMITER_4, AUDPROC_PARAM_ID_VOLUME_ENABLE},
+	{AUDPROC_MODULE_ID_DUAL_MONO1, AUDPROC_PARAM_ID_DUAL_MONO_ENABLE},
+	{AUDPROC_MODULE_ID_VOLUME_LIMITER_5, AUDPROC_PARAM_ID_VOLUME_ENABLE}
+};
+
+/*
+ * Sony's HAL passes the playback app type after the channel values.
+ * The fail-safe command uses slot zero despite advertising three slots.
+ */
+struct sony_dvs_control {
+	struct soc_multi_mixer_control mixer;
+	unsigned int channels;
+	u32 limit;
+	u32 value[2];
+	int (*apply)(int port, int copp, u32 left, u32 right);
+};
+
+static int sony_dvs_init(int port, int copp, u32 left, u32 right)
+{
+	return adm_set_initial_value_fail_safe(port, copp);
+}
+
+static int sony_dvs_delay(int port, int copp, u32 enable, u32 unused)
+{
+	return adm_set_delay_module_state(port, copp, enable);
+}
+
+static int sony_dvs_enable(int port, int copp, u32 enable, u32 unused)
+{
+	int i, rc, ret = 0;
+
+	for (i = 0; i < ARRAY_SIZE(bex_modules_map); i++) {
+		rc = adm_set_all_bex_modules(port, copp, bex_modules_map[i][0],
+					     bex_modules_map[i][1], enable);
+		if (rc && !ret)
+			ret = rc;
+	}
+
+	return ret;
+}
+
+static int sony_dvs_get(struct snd_kcontrol *kcontrol,
+			struct snd_ctl_elem_value *ucontrol)
+{
+	struct sony_dvs_control *ctl = (void *)kcontrol->private_value;
+	int i;
+
+	mutex_lock(&routing_lock);
+	for (i = 0; i < ctl->mixer.count; i++)
+		ucontrol->value.integer.value[i] = i < ctl->channels ?
+			ctl->value[i] : 0;
+	mutex_unlock(&routing_lock);
+	return 0;
+}
+
+static int sony_dvs_put(struct snd_kcontrol *kcontrol,
+			struct snd_ctl_elem_value *ucontrol)
+{
+	struct sony_dvs_control *ctl = (void *)kcontrol->private_value;
+	long *values = ucontrol->value.integer.value;
+	u32 app_type = values[ctl->channels];
+	u32 args[2] = {};
+	int be, fe, i, rc, ret = 0;
+
+	for (i = 0; i < ctl->channels; i++) {
+		if (values[i] < 0 || values[i] > ctl->limit)
+			return -EINVAL;
+		args[i] = values[i];
+	}
+
+	mutex_lock(&routing_lock);
+	for (be = 0; be < MSM_BACKEND_DAI_MAX; be++) {
+		struct msm_pcm_routing_bdai_data *bedai = &msm_bedais[be];
+
+		if (!bedai->active)
+			continue;
+
+		for (fe = 0; fe < MSM_FRONTEND_DAI_MAX; fe++) {
+			unsigned long copps;
+
+			if (!test_bit(fe, &bedai->fe_sessions[0]))
+				continue;
+			if (fe_dai_app_type_cfg[fe][SESSION_TYPE_RX][be].app_type != app_type)
+				continue;
+
+			copps = session_copp_map[fe][SESSION_TYPE_RX][be];
+			for_each_set_bit(i, &copps, MAX_COPPS_PER_PORT) {
+				rc = ctl->apply(bedai->port_id, i, args[0], args[1]);
+				if (rc && !ret)
+					ret = rc;
+			}
+		}
+	}
+	if (!ret)
+		memcpy(ctl->value, args, sizeof(args));
+	mutex_unlock(&routing_lock);
+	return ret;
+}
+
+/* Keep the stock SOC_SINGLE_MULTI_EXT counts and ranges for tinyalsa. */
+#define SONY_DVS_CONTROL(label, n, bound, fn)                              \
+	{ .iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = label,               \
+	  .info = snd_soc_info_multi_ext, .get = sony_dvs_get,              \
+	  .put = sony_dvs_put,                                               \
+	  .private_value = (unsigned long)&(struct sony_dvs_control) {       \
+		.mixer = { .reg = SND_SOC_NOPM, .count = (n) == 1 ? 2 : 3, \
+			   .max = (n) == 1 ? 1 : -1,                        \
+			   .platform_max = (n) == 1 ? 1 : -1 },             \
+		.channels = n, .limit = bound, .apply = fn,                 \
+	  } }
+
+static const struct snd_kcontrol_new sony_dvs_controls[] = {
+	SONY_DVS_CONTROL("Inverse Audio Volume", 2, 0x2000, adm_set_inverse_volume),
+	SONY_DVS_CONTROL("BEX Input Volume", 2, 0x100000, adm_set_input_volume),
+	SONY_DVS_CONTROL("L_BEAT/R_BASS Input Volume", 2, 0x100000,
+			 adm_set_beat_bass_input_volume),
+	SONY_DVS_CONTROL("L_BEAT/R_BASS Output Volume", 2, 0x100000,
+			 adm_set_beat_bass_output_volume),
+	SONY_DVS_CONTROL("SET INITIAL VALUE FAIL SAFE", 0, 0, sony_dvs_init),
+	SONY_DVS_CONTROL("BEX Level Volume", 2, 0x100000, adm_set_level_volume),
+	SONY_DVS_CONTROL("BEX HPF A", 2, 1, adm_set_hpf_a),
+	SONY_DVS_CONTROL("BEX HPF B", 2, 1, adm_set_hpf_b),
+	SONY_DVS_CONTROL("BEX Log10", 2, 1, adm_set_log10),
+	SONY_DVS_CONTROL("BEX Add1", 2, 1, adm_set_add1),
+	SONY_DVS_CONTROL("BEX AddX", 2, 1, adm_set_addx),
+	SONY_DVS_CONTROL("BEX Negative Cut", 2, 1, adm_set_negative_cut),
+	SONY_DVS_CONTROL("All BEX Modules", 1, 1, sony_dvs_enable),
+	SONY_DVS_CONTROL("Delay Module", 1, 1, sony_dvs_delay),
+};
+
+#undef SONY_DVS_CONTROL
+#endif
+
 /* Not used but frame seems to require it */
 static int msm_routing_probe(struct snd_soc_platform *platform)
 {
@@ -24661,7 +24811,12 @@ static int msm_routing_probe(struct snd_soc_platform *platform)
 			port_multi_channel_map_mixer_controls,
 			ARRAY_SIZE(port_multi_channel_map_mixer_controls));
 
+#ifdef CONFIG_ARCH_SONY_KUMANO
+	return snd_soc_add_platform_controls(platform, sony_dvs_controls,
+					     ARRAY_SIZE(sony_dvs_controls));
+#else
 	return 0;
+#endif
 }
 
 int msm_routing_pcm_new(struct snd_soc_pcm_runtime *runtime)

@@ -3549,6 +3549,813 @@ void adm_ec_ref_rx_sampling_rate(int sampling_rate)
 }
 EXPORT_SYMBOL(adm_ec_ref_rx_sampling_rate);
 
+
+#ifdef CONFIG_ARCH_SONY_KUMANO
+/* Sony Dynamic Vibration (55.2.A.4.332) */
+int adm_set_input_volume(int port_id, int copp_idx, uint32_t volume_l, uint32_t volume_r)
+{
+	struct audproc_volume_params audproc_vol;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: volume_l %d volume_r %d\n", __func__, volume_l, volume_r);
+
+	memset(&audproc_vol, 0, sizeof(audproc_vol));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_VOLUME_LIMITER;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_VOLUME_CTRL;
+	param_hdr.param_size = sizeof(audproc_vol);
+
+	audproc_vol.volume_l = volume_l;
+	audproc_vol.volume_r = volume_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr, (uint8_t *)&audproc_vol);
+
+	if (rc)
+		pr_err("%s: Failed to set input volume, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_input_volume);
+
+int adm_set_beat_bass_input_volume(int port_id, int copp_idx, uint32_t volume_l,
+				   uint32_t volume_r)
+{
+	struct audproc_volume_params audproc_vol;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: volume_l %d volume_r %d\n", __func__, volume_l, volume_r);
+
+	memset(&audproc_vol, 0, sizeof(audproc_vol));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_VOLUME_LIMITER_1;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_VOLUME_CTRL;
+	param_hdr.param_size = sizeof(audproc_vol);
+
+	audproc_vol.volume_l = volume_l;
+	audproc_vol.volume_r = volume_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr, (uint8_t *)&audproc_vol);
+
+	if (rc)
+		pr_err("%s: Failed to set BEAT/BASS input volume, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_beat_bass_input_volume);
+
+int adm_set_beat_bass_output_volume(int port_id, int copp_idx, uint32_t volume_l,
+				    uint32_t volume_r)
+{
+	struct audproc_volume_params audproc_vol;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: volume_l %d volume_r %d\n", __func__, volume_l, volume_r);
+
+	memset(&audproc_vol, 0, sizeof(audproc_vol));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_VOLUME_LIMITER_4;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_VOLUME_CTRL;
+	param_hdr.param_size = sizeof(audproc_vol);
+
+	audproc_vol.volume_l = volume_l;
+	audproc_vol.volume_r = volume_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr, (uint8_t *)&audproc_vol);
+
+	if (rc)
+		pr_err("%s: Failed to set BEAT/BASS out volume, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_beat_bass_output_volume);
+
+#define VOLUME_LIMITER_VALUE 0x00020000
+#define ADDX_VALUE 0xFFFFE666
+#define IIR_CHANNEL_TYPE1 0x01
+#define IIR_CHANNEL_TYPE2 0x02
+#define IIR_CONFIG_NUM_CHANNELS 0x00000002
+#define IIR_CONFIG_NUM 2
+#define IIR_1_PREGAIN 0x04A12D77
+#define IIR_5_PREGAIN 0x09D70A3D
+#define IIR_5_PREGAIN_OTHER 0x08000000
+
+#define IIR_1_BIQUAD_STAGE_NUM 0x0004
+#define IIR_5_BIQUAD_STAGE_NUM 0x0001
+#define IIR_1_COEFF_NUM (IIR_1_BIQUAD_STAGE_NUM * 5)
+#define IIR_5_COEFF_NUM (IIR_5_BIQUAD_STAGE_NUM * 5)
+#define IIR_1_SHIFT_FACTOR_NUM IIR_1_BIQUAD_STAGE_NUM
+
+int adm_set_initial_value_fail_safe(int port_id, int copp_idx)
+{
+	struct audproc_volume_params audproc_vol;
+	struct audproc_addx_value audproc_value;
+	struct audproc_mchan_iir_pregain audproc_iir1_pregain;
+	struct audproc_mchan_iir_pregain audproc_iir5_pregain;
+	struct audproc_mchan_iir_config_iir1 audproc_iir1_config;
+	struct audproc_mchan_iir_config_iir5 audproc_iir5_config;
+	struct audproc_channel_type_iir_config_pair_iir1
+	    audproc_channel_type_iir1_config_pair[IIR_CONFIG_NUM];
+	struct audproc_channel_type_iir_config_pair_iir5
+	    audproc_channel_type_iir5_config_pair[IIR_CONFIG_NUM];
+	int32_t audproc_iir1_filter_coeffs[IIR_1_COEFF_NUM];
+	int32_t audproc_iir5_filter_coeffs[IIR_5_COEFF_NUM];
+	int16_t audproc_iir1_shift_factor[IIR_1_SHIFT_FACTOR_NUM];
+
+	struct param_hdr_v3 param_hdr;
+	int rc, ret = 0, i;
+
+	/* volume limiter 5 */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_VOLUME_LIMITER_5;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_VOLUME_CTRL;
+	param_hdr.param_size = sizeof(audproc_vol);
+
+	memset(&audproc_vol, 0, sizeof(audproc_vol));
+	audproc_vol.volume_l = VOLUME_LIMITER_VALUE;
+	audproc_vol.volume_r = VOLUME_LIMITER_VALUE;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr, (uint8_t *)&audproc_vol);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set volume limiter 5 volume, err %d\n", __func__, rc);
+	}
+
+	/* volume limiter 6 */
+	rc = adm_set_all_bex_modules(port_id, copp_idx, AUDPROC_MODULE_ID_VOLUME_LIMITER_6,
+				     AUDPROC_PARAM_ID_VOLUME_ENABLE, 0x00000001);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set volume limiter 6 state, err %d\n", __func__, rc);
+	}
+
+	/* addx */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_ADDX;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_ADDX_VALUE;
+	param_hdr.param_size = sizeof(audproc_value);
+
+	memset(&audproc_value, 0, sizeof(audproc_value));
+	audproc_value.value[0] = ADDX_VALUE;
+	audproc_value.value[1] = ADDX_VALUE;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_value);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set addx value, err %d\n", __func__, rc);
+	}
+
+	/* IIR 1 pregain */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_1;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_PREGAIN;
+	param_hdr.param_size = sizeof(audproc_iir1_pregain);
+
+	memset(&audproc_iir1_pregain, 0, sizeof(audproc_iir1_pregain));
+	audproc_iir1_pregain.num_channels = 2;
+	audproc_iir1_pregain.preGain_settings[0].channel_type = IIR_CHANNEL_TYPE1;
+	audproc_iir1_pregain.preGain_settings[0].preGain = IIR_1_PREGAIN;
+	audproc_iir1_pregain.preGain_settings[1].channel_type = IIR_CHANNEL_TYPE2;
+	audproc_iir1_pregain.preGain_settings[1].preGain = IIR_1_PREGAIN;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_iir1_pregain);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set IIR 1 pre-gain, err %d\n", __func__, rc);
+	}
+
+	/* IIR 1 config */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_1;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_CONFIG_PARAMS;
+	param_hdr.param_size = sizeof(audproc_iir1_config);
+
+	memset(&audproc_iir1_config, 0, sizeof(audproc_iir1_config));
+	memset(audproc_channel_type_iir1_config_pair, 0,
+	       sizeof(audproc_channel_type_iir1_config_pair));
+	memset(audproc_iir1_filter_coeffs, 0, sizeof(audproc_iir1_filter_coeffs));
+	memset(audproc_iir1_shift_factor, 0, sizeof(audproc_iir1_shift_factor));
+
+	for (i = 0; i < IIR_1_BIQUAD_STAGE_NUM; i++) {
+		audproc_iir1_filter_coeffs[i * 5] = 0x0000FFE0;
+		audproc_iir1_filter_coeffs[i * 5 + 1] = 0x0001FFC1;
+		audproc_iir1_filter_coeffs[i * 5 + 2] = 0x0000FFE0;
+		audproc_iir1_filter_coeffs[i * 5 + 3] = 0x816C0000;
+		audproc_iir1_filter_coeffs[i * 5 + 4] = 0x3E97FF82;
+		audproc_iir1_shift_factor[i] = 0x0002;
+	}
+
+	audproc_channel_type_iir1_config_pair[0].channel_type = IIR_CHANNEL_TYPE1;
+	audproc_channel_type_iir1_config_pair[0].num_biquad_stages = IIR_1_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir1_config_pair[0].ulFilterCoeffs,
+	       audproc_iir1_filter_coeffs, sizeof(audproc_iir1_filter_coeffs));
+	memcpy(audproc_channel_type_iir1_config_pair[0].sNumShiftFactor,
+	       audproc_iir1_shift_factor, sizeof(audproc_iir1_shift_factor));
+	audproc_channel_type_iir1_config_pair[1].channel_type = IIR_CHANNEL_TYPE2;
+	audproc_channel_type_iir1_config_pair[1].num_biquad_stages = IIR_1_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir1_config_pair[1].ulFilterCoeffs,
+	       audproc_iir1_filter_coeffs, sizeof(audproc_iir1_filter_coeffs));
+	memcpy(audproc_channel_type_iir1_config_pair[1].sNumShiftFactor,
+	       audproc_iir1_shift_factor, sizeof(audproc_iir1_shift_factor));
+
+	audproc_iir1_config.num_channels = IIR_CONFIG_NUM_CHANNELS;
+	memcpy(audproc_iir1_config.MultiChannelIIRConfig, audproc_channel_type_iir1_config_pair,
+	       sizeof(audproc_channel_type_iir1_config_pair));
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_iir1_config);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set IIR 1 config, err %d\n", __func__, rc);
+	}
+
+	/* IIR 2 config */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_2;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_CONFIG_PARAMS;
+	param_hdr.param_size = sizeof(audproc_iir1_config);
+
+	memset(&audproc_iir1_config, 0, sizeof(audproc_iir1_config));
+	memset(audproc_channel_type_iir1_config_pair, 0,
+	       sizeof(audproc_channel_type_iir1_config_pair));
+	memset(audproc_iir1_filter_coeffs, 0, sizeof(audproc_iir1_filter_coeffs));
+	memset(audproc_iir1_shift_factor, 0, sizeof(audproc_iir1_shift_factor));
+
+	for (i = 0; i < IIR_1_BIQUAD_STAGE_NUM; i++) {
+		audproc_iir1_filter_coeffs[i * 5] = 0x3F962C0B;
+		audproc_iir1_filter_coeffs[i * 5 + 1] = 0x80D3A7E9;
+		audproc_iir1_filter_coeffs[i * 5 + 2] = 0x3F962C0B;
+		audproc_iir1_filter_coeffs[i * 5 + 3] = 0x80D456DA;
+		audproc_iir1_filter_coeffs[i * 5 + 4] = 0x3F2D0707;
+		audproc_iir1_shift_factor[i] = 0x0002;
+	}
+
+	audproc_channel_type_iir1_config_pair[0].channel_type = IIR_CHANNEL_TYPE1;
+	audproc_channel_type_iir1_config_pair[0].num_biquad_stages = IIR_1_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir1_config_pair[0].ulFilterCoeffs,
+	       audproc_iir1_filter_coeffs, sizeof(audproc_iir1_filter_coeffs));
+	memcpy(audproc_channel_type_iir1_config_pair[0].sNumShiftFactor,
+	       audproc_iir1_shift_factor, sizeof(audproc_iir1_shift_factor));
+	audproc_channel_type_iir1_config_pair[1].channel_type = IIR_CHANNEL_TYPE2;
+	audproc_channel_type_iir1_config_pair[1].num_biquad_stages = IIR_1_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir1_config_pair[1].ulFilterCoeffs,
+	       audproc_iir1_filter_coeffs, sizeof(audproc_iir1_filter_coeffs));
+	memcpy(audproc_channel_type_iir1_config_pair[1].sNumShiftFactor,
+	       audproc_iir1_shift_factor, sizeof(audproc_iir1_shift_factor));
+
+	audproc_iir1_config.num_channels = IIR_CONFIG_NUM_CHANNELS;
+	memcpy(audproc_iir1_config.MultiChannelIIRConfig, audproc_channel_type_iir1_config_pair,
+	       sizeof(audproc_channel_type_iir1_config_pair));
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_iir1_config);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set IIR 1 config, err %d\n", __func__, rc);
+	}
+
+	/* IIR 3 config */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_3;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_CONFIG_PARAMS;
+	param_hdr.param_size = sizeof(audproc_iir1_config);
+
+	memset(&audproc_iir1_config, 0, sizeof(audproc_iir1_config));
+	memset(audproc_channel_type_iir1_config_pair, 0,
+	       sizeof(audproc_channel_type_iir1_config_pair));
+	memset(audproc_iir1_filter_coeffs, 0, sizeof(audproc_iir1_filter_coeffs));
+	memset(audproc_iir1_shift_factor, 0, sizeof(audproc_iir1_shift_factor));
+
+	for (i = 0; i < IIR_1_BIQUAD_STAGE_NUM; i++) {
+		audproc_iir1_filter_coeffs[i * 5] = 0x3FE1B183;
+		audproc_iir1_filter_coeffs[i * 5 + 1] = 0x803C9CF9;
+		audproc_iir1_filter_coeffs[i * 5 + 2] = 0x3FE1B183;
+		audproc_iir1_filter_coeffs[i * 5 + 3] = 0x803CAB52;
+		audproc_iir1_filter_coeffs[i * 5 + 4] = 0x3FC3715F;
+		audproc_iir1_shift_factor[i] = 0x0002;
+	}
+
+	audproc_channel_type_iir1_config_pair[0].channel_type = IIR_CHANNEL_TYPE1;
+	audproc_channel_type_iir1_config_pair[0].num_biquad_stages = IIR_1_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir1_config_pair[0].ulFilterCoeffs,
+	       audproc_iir1_filter_coeffs, sizeof(audproc_iir1_filter_coeffs));
+	memcpy(audproc_channel_type_iir1_config_pair[0].sNumShiftFactor,
+	       audproc_iir1_shift_factor, sizeof(audproc_iir1_shift_factor));
+	audproc_channel_type_iir1_config_pair[1].channel_type = IIR_CHANNEL_TYPE2;
+	audproc_channel_type_iir1_config_pair[1].num_biquad_stages = IIR_1_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir1_config_pair[1].ulFilterCoeffs,
+	       audproc_iir1_filter_coeffs, sizeof(audproc_iir1_filter_coeffs));
+	memcpy(audproc_channel_type_iir1_config_pair[1].sNumShiftFactor,
+	       audproc_iir1_shift_factor, sizeof(audproc_iir1_shift_factor));
+
+	audproc_iir1_config.num_channels = IIR_CONFIG_NUM_CHANNELS;
+	memcpy(audproc_iir1_config.MultiChannelIIRConfig, audproc_channel_type_iir1_config_pair,
+	       sizeof(audproc_channel_type_iir1_config_pair));
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_iir1_config);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set IIR 1 config, err %d\n", __func__, rc);
+	}
+
+	/* IIR 4 config */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_4;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_CONFIG_PARAMS;
+	param_hdr.param_size = sizeof(audproc_iir5_config);
+
+	memset(&audproc_iir5_config, 0, sizeof(audproc_iir5_config));
+	memset(audproc_channel_type_iir5_config_pair, 0,
+	       sizeof(audproc_channel_type_iir5_config_pair));
+	memset(audproc_iir5_filter_coeffs, 0, sizeof(audproc_iir5_filter_coeffs));
+
+	audproc_iir5_filter_coeffs[0] = 0x0000072C;
+	audproc_iir5_filter_coeffs[1] = 0x00000E58;
+	audproc_iir5_filter_coeffs[2] = 0x0000072C;
+	audproc_iir5_filter_coeffs[3] = 0x803CAB52;
+	audproc_iir5_filter_coeffs[4] = 0x3FC3715F;
+
+	audproc_channel_type_iir5_config_pair[0].channel_type = IIR_CHANNEL_TYPE1;
+	audproc_channel_type_iir5_config_pair[0].num_biquad_stages = IIR_5_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir5_config_pair[0].ulFilterCoeffs,
+	       audproc_iir5_filter_coeffs, sizeof(audproc_iir5_filter_coeffs));
+	audproc_channel_type_iir5_config_pair[0].sNumShiftFactor = 2;
+
+	audproc_channel_type_iir5_config_pair[1].channel_type = IIR_CHANNEL_TYPE2;
+	audproc_channel_type_iir5_config_pair[1].num_biquad_stages = IIR_5_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir5_config_pair[1].ulFilterCoeffs,
+	       audproc_iir5_filter_coeffs, sizeof(audproc_iir5_filter_coeffs));
+	audproc_channel_type_iir5_config_pair[1].sNumShiftFactor = 2;
+
+	audproc_iir5_config.num_channels = IIR_CONFIG_NUM_CHANNELS;
+	memcpy(audproc_iir5_config.MultiChannelIIRConfig, audproc_channel_type_iir5_config_pair,
+	       sizeof(audproc_channel_type_iir5_config_pair));
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_iir5_config);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set IIR 5 config, err %d\n", __func__, rc);
+	}
+
+	/* IIR 5 pregain */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_5;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_PREGAIN;
+	param_hdr.param_size = sizeof(audproc_iir5_pregain);
+
+	memset(&audproc_iir5_pregain, 0, sizeof(audproc_iir5_pregain));
+	audproc_iir5_pregain.num_channels = 2;
+	audproc_iir5_pregain.preGain_settings[0].channel_type = IIR_CHANNEL_TYPE1;
+	audproc_iir5_pregain.preGain_settings[0].preGain = IIR_5_PREGAIN;
+	audproc_iir5_pregain.preGain_settings[1].channel_type = IIR_CHANNEL_TYPE2;
+	audproc_iir5_pregain.preGain_settings[1].preGain = IIR_5_PREGAIN_OTHER;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_iir5_pregain);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set IIR 5 pre-gain, err %d\n", __func__, rc);
+	}
+
+	/* IIR 5 config */
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_5;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_TUNING_FILTER_CONFIG_PARAMS;
+	param_hdr.param_size = sizeof(audproc_iir5_config);
+
+	memset(&audproc_iir5_config, 0, sizeof(audproc_iir5_config));
+	memset(audproc_channel_type_iir5_config_pair, 0,
+	       sizeof(audproc_channel_type_iir5_config_pair));
+	memset(audproc_iir5_filter_coeffs, 0, sizeof(audproc_iir5_filter_coeffs));
+
+	audproc_iir5_filter_coeffs[0] = 0x3FFE7BBB;
+	audproc_iir5_filter_coeffs[1] = 0x80030888;
+	audproc_iir5_filter_coeffs[2] = 0x3FFE7BBB;
+	audproc_iir5_filter_coeffs[3] = 0x80030891;
+	audproc_iir5_filter_coeffs[4] = 0x3FFCF781;
+
+	audproc_channel_type_iir5_config_pair[0].channel_type = IIR_CHANNEL_TYPE1;
+	audproc_channel_type_iir5_config_pair[0].num_biquad_stages = IIR_5_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir5_config_pair[0].ulFilterCoeffs,
+	       audproc_iir5_filter_coeffs, sizeof(audproc_iir5_filter_coeffs));
+	audproc_channel_type_iir5_config_pair[0].sNumShiftFactor = 2;
+
+	audproc_channel_type_iir5_config_pair[1].channel_type = IIR_CHANNEL_TYPE2;
+	audproc_channel_type_iir5_config_pair[1].num_biquad_stages = IIR_5_BIQUAD_STAGE_NUM;
+	memcpy(audproc_channel_type_iir5_config_pair[1].ulFilterCoeffs,
+	       audproc_iir5_filter_coeffs, sizeof(audproc_iir5_filter_coeffs));
+	audproc_channel_type_iir5_config_pair[1].sNumShiftFactor = 2;
+
+	audproc_iir5_config.num_channels = IIR_CONFIG_NUM_CHANNELS;
+	memcpy(audproc_iir5_config.MultiChannelIIRConfig, audproc_channel_type_iir5_config_pair,
+	       sizeof(audproc_channel_type_iir5_config_pair));
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_iir5_config);
+
+	if (rc) {
+		if (!ret)
+			ret = rc;
+		pr_err("%s: Failed to set IIR 5 config, err %d\n", __func__, rc);
+	}
+
+	return ret;
+}
+EXPORT_SYMBOL(adm_set_initial_value_fail_safe);
+
+int adm_set_level_volume(int port_id, int copp_idx, uint32_t volume_l, uint32_t volume_r)
+{
+	struct audproc_volume_params audproc_vol;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: volume_l %d volume_r %d\n", __func__, volume_l, volume_r);
+
+	memset(&audproc_vol, 0, sizeof(audproc_vol));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_VOLUME_LIMITER_6;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_VOLUME_CTRL;
+	param_hdr.param_size = sizeof(audproc_vol);
+
+	audproc_vol.volume_l = volume_l;
+	audproc_vol.volume_r = volume_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr, (uint8_t *)&audproc_vol);
+
+	if (rc)
+		pr_err("%s: Failed to set level volume, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_level_volume);
+
+int adm_set_hpf_a(int port_id, int copp_idx, uint32_t enable_l, uint32_t enable_r)
+{
+	struct audproc_enable_module_mchan_iir audproc_enable;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable_l %d enable_r %d\n", __func__, enable_l, enable_r);
+
+	memset(&audproc_enable, 0, sizeof(audproc_enable));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_2;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE;
+	param_hdr.param_size = sizeof(audproc_enable);
+
+	audproc_enable.num_channels = 2;
+	audproc_enable.enable_flag_settings[0].channel_type = PCM_CHANNEL_L;
+	audproc_enable.enable_flag_settings[0].enable_flag = enable_l;
+	audproc_enable.enable_flag_settings[1].channel_type = PCM_CHANNEL_R;
+	audproc_enable.enable_flag_settings[1].enable_flag = enable_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_enable);
+
+	if (rc)
+		pr_err("%s: Failed to set HPF A enable, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_hpf_a);
+
+int adm_set_hpf_b(int port_id, int copp_idx, uint32_t enable_l, uint32_t enable_r)
+{
+	struct audproc_enable_module_mchan_iir audproc_enable;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable_l %d enable_r %d\n", __func__, enable_l, enable_r);
+
+	memset(&audproc_enable, 0, sizeof(audproc_enable));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_MCHAN_IIR_3;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE;
+	param_hdr.param_size = sizeof(audproc_enable);
+
+	audproc_enable.num_channels = 2;
+	audproc_enable.enable_flag_settings[0].channel_type = PCM_CHANNEL_L;
+	audproc_enable.enable_flag_settings[0].enable_flag = enable_l;
+	audproc_enable.enable_flag_settings[1].channel_type = PCM_CHANNEL_R;
+	audproc_enable.enable_flag_settings[1].enable_flag = enable_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_enable);
+
+	if (rc)
+		pr_err("%s: Failed to set HPF B enable, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_hpf_b);
+
+int adm_set_log10(int port_id, int copp_idx, uint32_t enable_l, uint32_t enable_r)
+{
+	struct audproc_enable_module_stereo audproc_enable;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable_l %d enable_r %d\n", __func__, enable_l, enable_r);
+
+	memset(&audproc_enable, 0, sizeof(audproc_enable));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_LOG10;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_LOG10_ENABLE;
+	param_hdr.param_size = sizeof(audproc_enable);
+
+	audproc_enable.num_channels = 2;
+	audproc_enable.enable[0] = enable_l;
+	audproc_enable.enable[1] = enable_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_enable);
+
+	if (rc)
+		pr_err("%s: Failed to set Log10 enable, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_log10);
+
+int adm_set_add1(int port_id, int copp_idx, uint32_t enable_l, uint32_t enable_r)
+{
+	struct audproc_enable_module_stereo audproc_enable;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable_l %d enable_r %d\n", __func__, enable_l, enable_r);
+
+	memset(&audproc_enable, 0, sizeof(audproc_enable));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_ADD1;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_ADD1_ENABLE;
+	param_hdr.param_size = sizeof(audproc_enable);
+
+	audproc_enable.num_channels = 2;
+	audproc_enable.enable[0] = enable_l;
+	audproc_enable.enable[1] = enable_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_enable);
+
+	if (rc)
+		pr_err("%s: Failed to set Add1 enable, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_add1);
+
+int adm_set_addx(int port_id, int copp_idx, uint32_t enable_l, uint32_t enable_r)
+{
+	struct audproc_enable_module_stereo audproc_enable;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable_l %d enable_r %d\n", __func__, enable_l, enable_r);
+
+	memset(&audproc_enable, 0, sizeof(audproc_enable));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_ADDX;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_ADDX_ENABLE;
+	param_hdr.param_size = sizeof(audproc_enable);
+
+	audproc_enable.num_channels = 2;
+	audproc_enable.enable[0] = enable_l;
+	audproc_enable.enable[1] = enable_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_enable);
+
+	if (rc)
+		pr_err("%s: Failed to set AddX enable, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_addx);
+
+int adm_set_negative_cut(int port_id, int copp_idx, uint32_t enable_l, uint32_t enable_r)
+{
+	struct audproc_enable_module_stereo audproc_enable;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable_l %d enable_r %d\n", __func__, enable_l, enable_r);
+
+	memset(&audproc_enable, 0, sizeof(audproc_enable));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_NEGATIVE_CUT;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_NEGATIVE_CUT_ENABLE;
+	param_hdr.param_size = sizeof(audproc_enable);
+
+	audproc_enable.num_channels = 2;
+	audproc_enable.enable[0] = enable_l;
+	audproc_enable.enable[1] = enable_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_enable);
+
+	if (rc)
+		pr_err("%s: Failed to set Negative Cut enable, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_negative_cut);
+
+int adm_set_inverse_volume(int port_id, int copp_idx, uint32_t volume_l, uint32_t volume_r)
+{
+	struct audproc_inverse_audio_volume_params audproc_invol;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: volume_l %d volume_r %d\n", __func__, volume_l, volume_r);
+
+	memset(&audproc_invol, 0, sizeof(audproc_invol));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_INV_VOL_CTRL;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_INV_VOL_CTRL;
+	param_hdr.param_size = sizeof(audproc_invol);
+
+	audproc_invol.volume_l = volume_l;
+	audproc_invol.volume_r = volume_r;
+
+	rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+					   (uint8_t *)&audproc_invol);
+
+	if (rc)
+		pr_err("%s: Failed to set inverse volume, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_inverse_volume);
+
+int adm_set_delay_module_state(int port_id, int copp_idx, uint32_t enable)
+{
+	struct audproc_enable_module_stereo delay_enable;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable: %d\n", __func__, enable);
+
+	memset(&delay_enable, 0, sizeof(delay_enable));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+	param_hdr.module_id = AUDPROC_MODULE_ID_DELAY;
+	param_hdr.instance_id = INSTANCE_ID_0;
+	param_hdr.param_id = AUDPROC_PARAM_ID_DELAY_ENABLE;
+	param_hdr.param_size = sizeof(delay_enable);
+
+	delay_enable.num_channels = 2;
+	delay_enable.enable[0] = enable;
+	delay_enable.enable[1] = enable;
+
+	rc =
+	    adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr, (uint8_t *)&delay_enable);
+
+	if (rc)
+		pr_err("%s: Failed to set delay module state, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_delay_module_state);
+
+int adm_set_all_bex_modules(int port_id, int copp_idx, uint32_t module_id, uint32_t param_id,
+			    uint32_t enable_flag)
+{
+	struct audproc_enable_module_mono audproc_enable_mono;
+	struct audproc_enable_module_stereo audproc_enable_stereo;
+	struct audproc_enable_module_mchan_iir audproc_enable_mchan_iir;
+	struct param_hdr_v3 param_hdr;
+	int rc = 0;
+
+	pr_debug("%s: enable_flag: %d\n", __func__, enable_flag);
+
+	memset(&audproc_enable_mono, 0, sizeof(audproc_enable_mono));
+	memset(&audproc_enable_stereo, 0, sizeof(audproc_enable_stereo));
+	memset(&audproc_enable_mchan_iir, 0, sizeof(audproc_enable_mchan_iir));
+	memset(&param_hdr, 0, sizeof(param_hdr));
+
+	switch (module_id) {
+	case AUDPROC_MODULE_ID_LOG10GAIN:
+	case AUDPROC_MODULE_ID_NOISE_CUT:
+	case AUDPROC_MODULE_ID_NEGATIVE_CUT:
+	case AUDPROC_MODULE_ID_VOLUME_LIMITER:
+	case AUDPROC_MODULE_ID_VOLUME_LIMITER_1:
+	case AUDPROC_MODULE_ID_VOLUME_LIMITER_2:
+	case AUDPROC_MODULE_ID_VOLUME_LIMITER_3:
+	case AUDPROC_MODULE_ID_VOLUME_LIMITER_4:
+	case AUDPROC_MODULE_ID_VOLUME_LIMITER_5:
+	case AUDPROC_MODULE_ID_VOLUME_LIMITER_6:
+	case AUDPROC_MODULE_ID_LOG10:
+	case AUDPROC_MODULE_ID_ABS:
+	case AUDPROC_MODULE_ID_ADD1:
+	case AUDPROC_MODULE_ID_ADDX:
+	case AUDPROC_MODULE_ID_INV_VOL_CTRL: {
+		param_hdr.module_id = module_id;
+		param_hdr.instance_id = INSTANCE_ID_0;
+		param_hdr.param_id = param_id;
+		param_hdr.param_size = sizeof(audproc_enable_stereo);
+
+		audproc_enable_stereo.num_channels = 2;
+		audproc_enable_stereo.enable[0] = enable_flag;
+		audproc_enable_stereo.enable[1] = enable_flag;
+
+		rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+						   (uint8_t *)&audproc_enable_stereo);
+		break;
+	}
+
+	case AUDPROC_MODULE_ID_DUAL_MONO:
+	case AUDPROC_MODULE_ID_DUAL_MONO1: {
+		param_hdr.module_id = module_id;
+		param_hdr.instance_id = INSTANCE_ID_0;
+		param_hdr.param_id = param_id;
+		param_hdr.param_size = sizeof(audproc_enable_mono);
+
+		audproc_enable_mono.enable_flag = enable_flag;
+
+		rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+						   (uint8_t *)&audproc_enable_mono);
+		break;
+	}
+	case AUDPROC_MODULE_ID_MCHAN_IIR_1:
+	case AUDPROC_MODULE_ID_MCHAN_IIR_2:
+	case AUDPROC_MODULE_ID_MCHAN_IIR_3:
+	case AUDPROC_MODULE_ID_MCHAN_IIR_4:
+	case AUDPROC_MODULE_ID_MCHAN_IIR_5: {
+
+		param_hdr.module_id = module_id;
+		param_hdr.instance_id = INSTANCE_ID_0;
+		param_hdr.param_id = AUDPROC_PARAM_ID_MCHAN_IIR_ENABLE;
+		param_hdr.param_size = sizeof(audproc_enable_mchan_iir);
+
+		audproc_enable_mchan_iir.num_channels = 2;
+		audproc_enable_mchan_iir.enable_flag_settings[0].channel_type = PCM_CHANNEL_L;
+		audproc_enable_mchan_iir.enable_flag_settings[0].enable_flag = enable_flag;
+		audproc_enable_mchan_iir.enable_flag_settings[1].channel_type = PCM_CHANNEL_R;
+		audproc_enable_mchan_iir.enable_flag_settings[1].enable_flag =
+		    module_id != AUDPROC_MODULE_ID_MCHAN_IIR_5 ? enable_flag : 0;
+
+		rc = adm_pack_and_set_one_pp_param(port_id, copp_idx, param_hdr,
+						   (uint8_t *)&audproc_enable_mchan_iir);
+		break;
+	}
+	default:
+		pr_err("%s: unhandled module id: %x\n", __func__, module_id);
+		rc = -EINVAL;
+		break;
+	}
+
+	if (rc)
+		pr_err("%s: Failed to set all bex modules, err %d\n", __func__, rc);
+
+	return rc;
+}
+EXPORT_SYMBOL(adm_set_all_bex_modules);
+#endif
+
 /**
  * adm_set_native_mode -
  *      Set adm channel native mode.
