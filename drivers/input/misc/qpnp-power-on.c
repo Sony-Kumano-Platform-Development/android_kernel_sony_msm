@@ -1007,7 +1007,7 @@ static int qpnp_pon_input_dispatch(struct qpnp_pon *pon, u32 pon_type)
 		if ((pon_rt_sts & PON_S2RESET_MASK) == PON_S2RESET_MASK)
 			schedule_delayed_work(&pon->resin_status_work, QPNP_RESIN_STATUS_DELAY);
 		else
-			cancel_delayed_work_sync(&pon->resin_status_work);
+			cancel_delayed_work(&pon->resin_status_work);
 	}
 
 	if (pon->kpdpwr_dbc_enable && cfg->pon_type == PON_KPDPWR) {
